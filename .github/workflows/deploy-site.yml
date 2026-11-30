@@ -1,0 +1,99 @@
+# Publica o site a cada push na main, sem endereço público e sem tocar nas ofertas do painel.
+# Enquanto a variável DEPLOY_SITE não for "ligado", só SIMULA (não envia nada).
+name: Publicar site (HostGator)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+env:
+  SITE: https://maisviagensbr.com.br
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Conferir acesso e pasta do site
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SITE_DIR: ${{ vars.SITE_DIR || './' }}
+        run: |
+          set -euo pipefail
+          for v in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Falta cadastrar o Secret $v no GitHub."; exit 1; fi
+          done
+          case "$SITE_DIR" in */) ;; *) echo "::error::A variável SITE_DIR precisa terminar com /"; exit 1;; esac
+          umask 077
+          cfg=$(mktemp)
+          trap 'rm -f "$cfg"' EXIT
+          esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+          printf 'user = "%s:%s"\n' "$(esc "$FTP_USERNAME")" "$(esc "$FTP_PASSWORD")" > "$cfg"
+          dir="${SITE_DIR#./}"
+          lista=$(curl -sS --fail --ssl-reqd --max-time 60 --list-only -K "$cfg" "ftp://$FTP_SERVER/$dir")
+          for nome in index.html painel-promocoes assets; do
+            if ! printf '%s\n' "$lista" | tr -d '\r' | grep -qx "$nome"; then
+              echo "::error::A pasta do FTP não parece ser a do site (não achei $nome). Nada foi enviado."; exit 1
+            fi
+          done
+          echo "Acesso e pasta conferidos."
+
+      - name: Guardar a assinatura das ofertas antes
+        run: |
+          set -euo pipefail
+          for f in promocoes-parceiros widgets-travelpayouts; do
+            curl -sS --fail --max-time 30 "$SITE/assets/data/$f.json?antes=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1 > "/tmp/$f.antes"
+          done
+
+      - name: Enviar o que mudou por FTP seguro
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: strict
+          local-dir: ./
+          server-dir: ${{ vars.SITE_DIR || './' }}
+          state-name: .ftp-deploy-site.json
+          dangerous-clean-slate: false
+          dry-run: ${{ vars.DEPLOY_SITE != 'ligado' }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .cpanel.yml
+            deploy.php
+            **/*.md
+            assets/data/**
+
+      - name: Conferir o site e as ofertas
+        if: vars.DEPLOY_SITE == 'ligado'
+        run: |
+          set -euo pipefail
+          curl -sS --fail --max-time 30 -o /dev/null "$SITE/"
+          for f in promocoes-parceiros widgets-travelpayouts; do
+            agora=$(curl -sS --fail --max-time 30 "$SITE/assets/data/$f.json?depois=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
+            if [ "$agora" != "$(cat "/tmp/$f.antes")" ]; then
+              echo "::warning::$f.json mudou durante a publicação. Se ninguém editou o painel agora, confira as ofertas."
+            fi
+          done
+          echo "Site no ar."
+
+      - name: Avisar que foi só simulação
+        if: vars.DEPLOY_SITE != 'ligado'
+        run: echo "::notice::SIMULAÇÃO, nada foi enviado. Para publicar, crie a variável DEPLOY_SITE com o valor ligado."
