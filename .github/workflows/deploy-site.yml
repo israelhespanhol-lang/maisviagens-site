@@ -17,6 +17,8 @@ concurrency:
 
 env:
   SITE: https://maisviagensbr.com.br
+  # IP do plano novo: confere o servidor certo mesmo antes de o domínio apontar para ele.
+  SITE_IP: ${{ vars.SITE_IP }}
 
 jobs:
   deploy:
@@ -57,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           for f in promocoes-parceiros widgets-travelpayouts; do
-            curl -sS --fail --max-time 30 "$SITE/assets/data/$f.json?antes=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1 > "/tmp/$f.antes"
+            curl -sS --fail --max-time 30 ${SITE_IP:+--resolve "maisviagensbr.com.br:443:$SITE_IP"} "$SITE/assets/data/$f.json?antes=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1 > "/tmp/$f.antes"
           done
 
       - name: Enviar o que mudou por FTP seguro
@@ -85,9 +87,9 @@ jobs:
         if: vars.DEPLOY_SITE == 'ligado'
         run: |
           set -euo pipefail
-          curl -sS --fail --max-time 30 -o /dev/null "$SITE/"
+          curl -sS --fail --max-time 30 ${SITE_IP:+--resolve "maisviagensbr.com.br:443:$SITE_IP"} -o /dev/null "$SITE/"
           for f in promocoes-parceiros widgets-travelpayouts; do
-            agora=$(curl -sS --fail --max-time 30 "$SITE/assets/data/$f.json?depois=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
+            agora=$(curl -sS --fail --max-time 30 ${SITE_IP:+--resolve "maisviagensbr.com.br:443:$SITE_IP"} "$SITE/assets/data/$f.json?depois=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
             if [ "$agora" != "$(cat "/tmp/$f.antes")" ]; then
               echo "::warning::$f.json mudou durante a publicação. Se ninguém editou o painel agora, confira as ofertas."
             fi
