@@ -75,10 +75,12 @@ jobs:
           state-name: .ftp-deploy-site.json
           dangerous-clean-slate: false
           dry-run: ${{ vars.DEPLOY_SITE != 'ligado' }}
+          # .htaccess fica de fora: o cPanel grava nele a versão do PHP.
           exclude: |
             **/.git*
             **/.git*/**
             .cpanel.yml
+            .htaccess
             deploy.php
             **/*.md
             assets/data/**

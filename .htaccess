@@ -6,10 +6,6 @@
 DirectoryIndex index.html index.php
 RewriteEngine On
 
-# Nao mostrar arquivos internos (.ftp-deploy-site.json, .cpanel.yml) nem guias .md.
-RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
-RewriteRule \.md$ - [F,L,NC]
-
 # Quem abrir /index.html sera redirecionado para /.
 # THE_REQUEST impede redirecionamento infinito quando o Apache abre o index internamente.
 RewriteCond %{THE_REQUEST} \s/+index\.html(?:[\s?]) [NC]
